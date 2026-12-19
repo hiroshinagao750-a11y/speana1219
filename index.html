@@ -1,0 +1,1556 @@
+<!DOCTYPE html>
+<html lang="ja" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>CARROZZ-VFD 90s - FFTスペクトラムアナライザー & 10バンドEQ</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts: デジタル・7セグメント風 -->
+    <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@500;700;900&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        mono: ['"Share Tech Mono"', 'monospace'],
+                        display: ['"Orbitron"', 'sans-serif'],
+                        sans: ['"Noto Sans JP"', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        :root {
+            --vfd-primary: #00ff9d;
+            --vfd-mid: #ffb703;
+            --vfd-peak: #ff2a55;
+            --vfd-glow: rgba(0, 255, 157, 0.55);
+            --vfd-dim: rgba(0, 255, 157, 0.14);
+        }
+
+        body {
+            background-color: #090a0c;
+            background-image: 
+                radial-gradient(circle at 50% 0%, #1c1f26 0%, #090a0c 65%);
+            min-height: 100vh;
+            -webkit-tap-highlight-color: transparent;
+            color: #e2e8f0;
+        }
+
+        /* 90年代ヘアライン加工ブラック／ガンメタリック筐体 */
+        .car-chassis {
+            background: 
+                repeating-linear-gradient(
+                    0deg,
+                    rgba(255, 255, 255, 0.015) 0px,
+                    rgba(255, 255, 255, 0.015) 1px,
+                    transparent 1px,
+                    transparent 2px
+                ),
+                linear-gradient(180deg, #252830 0%, #14161b 100%);
+            border: 1px solid #3f4451;
+            box-shadow: 
+                0 20px 50px rgba(0, 0, 0, 0.85),
+                inset 0 1px 0 rgba(255, 255, 255, 0.18),
+                inset 0 -2px 6px rgba(0, 0, 0, 0.8);
+        }
+
+        /* VFD（蛍光表示管）ガラスパネル */
+        .vfd-bezel {
+            background: #060708;
+            border: 3px solid #0e1014;
+            box-shadow:
+                inset 0 4px 18px rgba(0, 0, 0, 0.98),
+                0 1px 0 rgba(255, 255, 255, 0.12);
+            position: relative;
+            overflow: hidden;
+        }
+
+        /* 微細なドットマトリクス＆走査線テクスチャ＋ガラス反射 */
+        .vfd-screen::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            z-index: 10;
+            background: 
+                repeating-linear-gradient(
+                    0deg,
+                    rgba(0, 0, 0, 0.28) 0px,
+                    rgba(0, 0, 0, 0.28) 1px,
+                    transparent 1px,
+                    transparent 3px
+                ),
+                repeating-linear-gradient(
+                    90deg,
+                    rgba(0, 0, 0, 0.12) 0px,
+                    rgba(0, 0, 0, 0.12) 1px,
+                    transparent 1px,
+                    transparent 3px
+                );
+        }
+
+        .vfd-screen::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            z-index: 11;
+            background: linear-gradient(
+                135deg,
+                rgba(255, 255, 255, 0.09) 0%,
+                rgba(255, 255, 255, 0.02) 32%,
+                transparent 33%,
+                transparent 100%
+            );
+        }
+
+        /* 点灯式インジケーター（ON/OFF） */
+        .vfd-badge {
+            font-family: "Share Tech Mono", monospace;
+            font-size: 9px;
+            letter-spacing: 0.08em;
+            padding: 1px 5px;
+            border-radius: 2px;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            color: rgba(255, 255, 255, 0.16);
+            transition: all 0.15s ease;
+        }
+        .vfd-badge.active {
+            color: var(--vfd-primary);
+            border-color: var(--vfd-primary);
+            text-shadow: 0 0 6px var(--vfd-glow);
+            box-shadow: inset 0 0 6px var(--vfd-dim), 0 0 6px var(--vfd-dim);
+        }
+        .vfd-badge.active-amber {
+            color: #ffb703;
+            border-color: #ffb703;
+            text-shadow: 0 0 6px rgba(255, 183, 3, 0.7);
+            box-shadow: inset 0 0 6px rgba(255, 183, 3, 0.2);
+        }
+
+        /* 立体的な物理風プッシュボタン */
+        .hw-btn {
+            background: linear-gradient(180deg, #323640 0%, #1d2026 100%);
+            border: 1px solid #0b0c0f;
+            box-shadow: 
+                inset 0 1px 0 rgba(255, 255, 255, 0.15),
+                0 2px 3px rgba(0, 0, 0, 0.7);
+            color: #cbd5e1;
+            transition: all 0.08s ease;
+        }
+        .hw-btn:active {
+            transform: translateY(1px);
+            box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.85);
+            background: linear-gradient(180deg, #1b1e24 0%, #262932 100%);
+        }
+        .hw-btn.active {
+            color: var(--vfd-primary);
+            border-color: var(--vfd-primary);
+            box-shadow: 
+                inset 0 0 8px var(--vfd-dim),
+                0 0 6px var(--vfd-dim);
+        }
+
+        /* LEDドット */
+        .hw-led {
+            width: 5px;
+            height: 5px;
+            border-radius: 50%;
+            background: #27272a;
+            display: inline-block;
+        }
+        .hw-led.on {
+            background: var(--vfd-primary);
+            box-shadow: 0 0 6px var(--vfd-primary);
+        }
+        .hw-led.on-amber {
+            background: #ffb703;
+            box-shadow: 0 0 6px #ffb703;
+        }
+
+        /* 横スクロールバー非表示 */
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        /* 縦型イコライザースライダー */
+        .eq-slider-wrapper {
+            position: relative;
+            height: 120px;
+            width: 28px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        input[type="range"].vertical-eq {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 110px;
+            height: 5px;
+            background: #0a0c10;
+            border: 1px solid #333845;
+            border-radius: 2px;
+            transform: rotate(-90deg);
+            transform-origin: center;
+            outline: none;
+            cursor: pointer;
+        }
+        input[type="range"].vertical-eq::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 12px;
+            height: 20px;
+            border-radius: 2px;
+            background: linear-gradient(180deg, #94a3b8 0%, #334155 50%, #0f172a 100%);
+            border: 1px solid var(--vfd-primary);
+            box-shadow: 0 0 6px var(--vfd-glow);
+        }
+
+        /* 通常（横型）シークバー＆音量・感度スライダー */
+        input[type="range"].hw-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 6px;
+            background: #0a0c10;
+            border: 1px solid #333845;
+            border-radius: 2px;
+            outline: none;
+        }
+        input[type="range"].hw-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 2px;
+            background: var(--vfd-primary);
+            border: 1px solid #fff;
+            box-shadow: 0 0 8px var(--vfd-glow);
+            cursor: pointer;
+        }
+
+        /* ドラッグオーバー */
+        .drag-active {
+            border-color: var(--vfd-primary) !important;
+            box-shadow: 0 0 25px var(--vfd-glow) !important;
+        }
+
+        /* ==========================================
+           専用フルスクリーン（スペアナのみ表示）モード
+           ========================================== */
+        body.is-fullscreen {
+            padding: 0 !important;
+            margin: 0 !important;
+            overflow: hidden !important;
+            background: #000 !important;
+            background-image: none !important;
+        }
+        body.is-fullscreen .car-chassis {
+            max-width: none !important;
+            width: 100vw !important;
+            height: 100dvh !important;
+            border: none !important;
+            border-radius: 0 !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            background: #000 !important;
+            box-shadow: none !important;
+            display: flex;
+            flex-direction: column;
+        }
+        body.is-fullscreen .car-chassis > :not(#vfdSection):not(#fullscreenExitBtn) {
+            display: none !important;
+        }
+        body.is-fullscreen #vfdSection {
+            flex: 1;
+            width: 100vw;
+            height: 100dvh;
+            border: none !important;
+            border-radius: 0 !important;
+            padding: env(safe-area-inset-top, 10px) env(safe-area-inset-right, 12px) env(safe-area-inset-bottom, 10px) env(safe-area-inset-left, 12px);
+            background: #000 !important;
+            box-shadow: none !important;
+            display: flex;
+            flex-direction: column;
+        }
+        body.is-fullscreen .vfd-screen {
+            flex: 1;
+            height: 100%;
+            border-radius: 0 !important;
+            background: #000 !important;
+        }
+        body.is-fullscreen #canvasContainer {
+            flex: 1;
+            height: auto !important;
+            min-height: 0;
+        }
+        body.is-fullscreen #fullscreenEnterBtn {
+            display: none !important;
+        }
+
+        /* フルスクリーン右上の自動フェード「× 終了」ボタン */
+        #fullscreenExitBtn {
+            display: none;
+            position: fixed;
+            top: calc(env(safe-area-inset-top, 0px) + 12px);
+            right: calc(env(safe-area-inset-right, 0px) + 14px);
+            z-index: 60;
+            transition: opacity 0.35s ease, transform 0.2s ease;
+        }
+        body.is-fullscreen #fullscreenExitBtn {
+            display: flex;
+        }
+        #fullscreenExitBtn.fs-idle {
+            opacity: 0.22;
+        }
+
+        /* ==========================================
+           フルスクリーン上部：90年代カーステ風 VFDスクロールティッカー
+           ========================================== */
+        #fsTickerBar {
+            display: none;
+        }
+        body.is-fullscreen #fsTickerBar {
+            display: flex;
+            align-items: center;
+            position: relative;
+            overflow: hidden;
+            height: 44px;
+            margin: 2px 58px 8px 0; /* 右上の「× 終了」ボタンと重ならない余白 */
+            padding: 0 12px;
+            background: #020504;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            border-radius: 4px;
+            box-shadow:
+                inset 0 2px 12px rgba(0, 0, 0, 0.95),
+                0 0 10px var(--vfd-dim);
+            -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 5%, #000 95%, transparent 100%);
+            mask-image: linear-gradient(90deg, transparent 0%, #000 5%, #000 95%, transparent 100%);
+        }
+        /* 微細な走査線オーバーレイ */
+        #fsTickerBar::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            z-index: 2;
+            background: repeating-linear-gradient(
+                0deg,
+                rgba(0, 0, 0, 0.28) 0px,
+                rgba(0, 0, 0, 0.28) 1px,
+                transparent 1px,
+                transparent 3px
+            );
+        }
+        .vfd-marquee-track {
+            display: flex;
+            align-items: center;
+            white-space: nowrap;
+            will-change: transform;
+            animation: vfdMarquee 16s linear infinite;
+            font-family: "Share Tech Mono", monospace;
+            font-size: clamp(18px, 3.2vw, 26px);
+            letter-spacing: 0.16em;
+            color: var(--vfd-primary);
+            text-shadow: 0 0 8px var(--vfd-glow), 0 0 16px var(--vfd-dim);
+        }
+        .vfd-marquee-item {
+            display: inline-block;
+            padding-right: 4rem;
+        }
+        @keyframes vfdMarquee {
+            0%   { transform: translateX(0); }
+            100% { transform: translateX(-50%); }
+        }
+    </style>
+</head>
+<body class="font-sans antialiased pb-8 px-2 sm:px-4 pt-3 flex flex-col items-center">
+
+    <!-- 90年代 2DIN カーステレオ本体フレーム -->
+    <div id="dropZone" class="car-chassis w-full max-w-lg rounded-2xl p-3 sm:p-4 space-y-3 transition-all duration-200">
+
+        <!-- 本体トッププレート（ブランドロゴ・型番・BTボタン） -->
+        <header class="flex items-center justify-between px-1 border-b border-slate-700/50 pb-2">
+            <div class="flex items-center gap-2">
+                <div class="font-display font-black text-sm sm:text-base tracking-wider text-slate-200 italic">
+                    CARROZZ<span style="color: var(--vfd-primary); text-shadow: 0 0 8px var(--vfd-glow);">-VFD</span>
+                </div>
+                <span class="text-[9px] font-mono text-slate-400 border border-slate-600/70 px-1.5 py-0.5 rounded">DSP-9000X</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+                <button id="btOutputBtn" class="hw-btn flex items-center gap-1.5 px-2.5 py-1 rounded text-[10px] font-mono tracking-wider">
+                    <span class="hw-led on" id="btLed"></span>
+                    <i class="fa-brands fa-bluetooth-b"></i>
+                    <span>BT OUT</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- トースト通知（alert代替） -->
+        <div id="toast" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-sm px-4 py-2.5 rounded bg-slate-950/95 border border-emerald-400/70 shadow-2xl flex items-center gap-2.5 text-xs font-mono text-emerald-300">
+            <i id="toastIcon" class="fa-solid fa-circle-info"></i>
+            <span id="toastMessage" class="flex-1">READY</span>
+        </div>
+
+        <!-- 中央メイン：VFD（蛍光表示管）スペクトラムアナライザー -->
+        <section id="vfdSection" class="vfd-bezel rounded-lg p-2.5 sm:p-3">
+            <div class="vfd-screen relative rounded bg-[#020504] flex flex-col gap-1.5">
+                
+                <!-- フルスクリーン専用：画面上部のカーステ風スクロールタイトル -->
+                <div id="fsTickerBar" aria-live="polite">
+                    <div class="vfd-marquee-track">
+                        <span id="fsTickerText1" class="vfd-marquee-item">NO DISC / READY - SELECT AUDIO SOURCE  ***  </span>
+                        <span id="fsTickerText2" class="vfd-marquee-item" aria-hidden="true">NO DISC / READY - SELECT AUDIO SOURCE  ***  </span>
+                    </div>
+                </div>
+
+                <!-- ディスプレイ上部：点灯式ステータスインジケーター -->
+                <div class="flex flex-wrap items-center justify-between gap-1 px-1 pt-0.5 relative z-20">
+                    <div class="flex items-center gap-1">
+                        <span id="indStereo" class="vfd-badge active">STEREO</span>
+                        <span id="indBt" class="vfd-badge active">BT OUT</span>
+                        <span id="indLoud" class="vfd-badge">LOUD</span>
+                        <span id="indEq" class="vfd-badge active">EQ ON</span>
+                        <span id="indPeak" class="vfd-badge active-amber">PEAK HOLD</span>
+                    </div>
+                    <div class="flex items-center gap-2 font-mono text-[10px]" style="color: var(--vfd-primary); text-shadow: 0 0 5px var(--vfd-glow);">
+                        <span id="indFft">FFT 2048</span>
+                        <button id="fullscreenEnterBtn" type="button" class="hw-btn flex items-center gap-1 px-2 py-0.5 rounded text-[9px] font-mono tracking-wider" title="スペアナを全画面表示">
+                            <i class="fa-solid fa-expand"></i>
+                            <span>全画面</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- FFTリアルタイム描画 Canvas -->
+                <div id="canvasContainer" class="relative w-full h-48 sm:h-56 z-0 cursor-pointer" title="ダブルタップ / ダブルクリックで全画面切替">
+                    <canvas id="visualizerCanvas" class="w-full h-full block"></canvas>
+                    <!-- ピーク周波数リアルタイム表示（右上） -->
+                    <div class="absolute top-1 right-2 pointer-events-none font-mono text-[11px] sm:text-xs tracking-wider" style="color: var(--vfd-peak); text-shadow: 0 0 6px rgba(255,42,85,0.8);">
+                        PEAK: <span id="peakFreqDisplay">-- Hz</span>
+                    </div>
+                </div>
+
+                <!-- ディスプレイ下部：デジタル情報バー（ソース・トラック名・時間・サンプリングレート） -->
+                <div class="flex items-center justify-between gap-2 px-1.5 py-1 border-t border-white/10 font-mono text-[11px] relative z-20" style="color: var(--vfd-primary); text-shadow: 0 0 6px var(--vfd-glow);">
+                    <div class="flex items-center gap-2 min-w-0 flex-1">
+                        <span id="sourceBadge" class="shrink-0 bg-black/60 border border-current px-1 text-[9px]">STANDBY</span>
+                        <span id="trackTitle" class="truncate">PRESS [90s BEAT] OR LOAD FILE</span>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0 text-[10px] opacity-90">
+                        <span id="sampleRateDisplay">48.0kHz</span>
+                        <span id="timeDisplay" class="bg-black/50 px-1 rounded">00:00</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ディスプレイ設定ハードウェアボタン群（モード・テーマ・FFTサイズ・バンド数） -->
+        <section class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            <!-- 表示モード -->
+            <div class="col-span-2 flex gap-1">
+                <button data-mode="bars" class="mode-btn hw-btn active flex-1 py-1.5 rounded text-[9px] font-mono leading-tight">VFD<br>BAR</button>
+                <button data-mode="mirror" class="mode-btn hw-btn flex-1 py-1.5 rounded text-[9px] font-mono leading-tight">DUAL<br>MIRROR</button>
+                <button data-mode="wave" class="mode-btn hw-btn flex-1 py-1.5 rounded text-[9px] font-mono leading-tight">OSCILLO<br>WAVE</button>
+                <button data-mode="split" class="mode-btn hw-btn flex-1 py-1.5 rounded text-[9px] font-mono leading-tight">SPEC+<br>WAVE</button>
+            </div>
+            <!-- カラーテーマ切替 -->
+            <div class="col-span-2 flex gap-1">
+                <button data-theme="vfd" class="theme-btn hw-btn active flex-1 py-1.5 rounded text-[9px] font-mono leading-tight">VFD<br>CLASSIC</button>
+                <button data-theme="blue" class="theme-btn hw-btn flex-1 py-1.5 rounded text-[9px] font-mono leading-tight">BLUE<br>OCEAN</button>
+                <button data-theme="amber" class="theme-btn hw-btn flex-1 py-1.5 rounded text-[9px] font-mono leading-tight">AMBER<br>NIGHT</button>
+                <button data-theme="rainbow" class="theme-btn hw-btn flex-1 py-1.5 rounded text-[9px] font-mono leading-tight">RAINBOW<br>90s</button>
+            </div>
+        </section>
+
+        <!-- FFT詳細解析コントロールパネル -->
+        <section class="bg-[#0e1014]/90 border border-slate-700/60 rounded-lg p-2.5 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
+                <div class="flex items-center gap-1">
+                    <span class="text-slate-400">FFT:</span>
+                    <button data-fft="512" class="fft-btn hw-btn px-1.5 py-0.5 rounded">512</button>
+                    <button data-fft="1024" class="fft-btn hw-btn px-1.5 py-0.5 rounded">1024</button>
+                    <button data-fft="2048" class="fft-btn hw-btn active px-1.5 py-0.5 rounded">2048</button>
+                    <button data-fft="4096" class="fft-btn hw-btn px-1.5 py-0.5 rounded">4096</button>
+                </div>
+                <div class="flex items-center gap-1">
+                    <span class="text-slate-400">BAND:</span>
+                    <button data-bands="16" class="band-btn hw-btn px-1.5 py-0.5 rounded">16</button>
+                    <button data-bands="24" class="band-btn hw-btn active px-1.5 py-0.5 rounded">24</button>
+                    <button data-bands="32" class="band-btn hw-btn px-1.5 py-0.5 rounded">32</button>
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3 text-[10px] font-mono">
+                <div class="flex items-center gap-2">
+                    <span class="text-slate-400 w-11">GAIN</span>
+                    <input type="range" id="gainSlider" min="0.5" max="2.5" step="0.1" value="1.2" class="hw-slider flex-1">
+                    <span id="gainVal" class="w-7 text-right text-slate-300">1.2x</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="text-slate-400 w-11">SMTH</span>
+                    <input type="range" id="smoothSlider" min="0.2" max="0.95" step="0.05" value="0.78" class="hw-slider flex-1">
+                    <span id="smoothVal" class="w-7 text-right text-slate-300">0.78</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- 音源ソース選択 & トランスポート（再生・シーク・音量） -->
+        <section class="bg-[#0e1014]/90 border border-slate-700/60 rounded-lg p-2.5 space-y-2.5">
+            <div class="grid grid-cols-3 gap-1.5">
+                <label for="audioFileInput" class="hw-btn flex items-center justify-center gap-1.5 py-2 rounded text-[11px] font-mono cursor-pointer">
+                    <i class="fa-solid fa-compact-disc"></i>
+                    <span>CD/FILE</span>
+                    <input type="file" id="audioFileInput" accept="audio/*" class="hidden">
+                </label>
+                <button id="micBtn" class="hw-btn flex items-center justify-center gap-1.5 py-2 rounded text-[11px] font-mono">
+                    <span class="hw-led" id="micLed"></span>
+                    <i class="fa-solid fa-microphone"></i>
+                    <span id="micLabel">MIC IN</span>
+                </button>
+                <button id="synthBtn" class="hw-btn flex items-center justify-center gap-1.5 py-2 rounded text-[11px] font-mono">
+                    <span class="hw-led" id="synthLed"></span>
+                    <i class="fa-solid fa-bolt"></i>
+                    <span id="synthLabel">90s BEAT</span>
+                </button>
+            </div>
+
+            <!-- シークバー -->
+            <div class="flex items-center gap-2 font-mono text-[10px] text-slate-400">
+                <span id="currentTime" class="w-9">00:00</span>
+                <input type="range" id="seekBar" min="0" max="100" value="0" step="0.1" class="hw-slider flex-1" disabled>
+                <span id="durationTime" class="w-9 text-right">00:00</span>
+            </div>
+
+            <!-- 再生 / ボリューム / ラウドネス -->
+            <div class="flex items-center justify-between gap-2">
+                <button id="playPauseBtn" class="hw-btn w-11 h-9 rounded flex items-center justify-center disabled:opacity-40" disabled>
+                    <i id="playPauseIcon" class="fa-solid fa-play text-sm"></i>
+                </button>
+                <button id="loudnessBtn" class="hw-btn px-2.5 h-9 rounded text-[10px] font-mono flex items-center gap-1">
+                    <span class="hw-led" id="loudLed"></span>
+                    <span>LOUD</span>
+                </button>
+                <div class="flex-1 flex items-center gap-2 bg-black/50 border border-slate-700/60 px-2.5 h-9 rounded">
+                    <button id="muteBtn" class="text-slate-300 hover:text-white text-xs w-4">
+                        <i id="volumeIcon" class="fa-solid fa-volume-high"></i>
+                    </button>
+                    <input type="range" id="volumeSlider" min="0" max="1" step="0.01" value="0.8" class="hw-slider flex-1">
+                    <span id="volumeLabel" class="font-mono text-[10px] w-7 text-right text-slate-300">80</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- 10バンド・グラフィックイコライザー -->
+        <section class="bg-[#0e1014]/90 border border-slate-700/60 rounded-lg p-2.5 space-y-2">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-1.5 font-mono text-[11px] text-slate-300">
+                    <i class="fa-solid fa-sliders" style="color: var(--vfd-primary);"></i>
+                    <span>10-BAND GRAPHIC EQ</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <button id="eqResetBtn" class="hw-btn px-2 py-1 rounded text-[10px] font-mono">FLAT</button>
+                    <button id="eqBypassBtn" class="hw-btn active px-2 py-1 rounded text-[10px] font-mono flex items-center gap-1">
+                        <span class="hw-led on" id="eqLed"></span>
+                        <span id="eqBypassLabel">EQ ON</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 90sプリセットボタン -->
+            <div class="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+                <button data-preset="flat" class="preset-btn hw-btn active shrink-0 px-2 py-1 rounded text-[9px] font-mono">FLAT</button>
+                <button data-preset="car90s" class="preset-btn hw-btn shrink-0 px-2 py-1 rounded text-[9px] font-mono">90s CAR</button>
+                <button data-preset="bass" class="preset-btn hw-btn shrink-0 px-2 py-1 rounded text-[9px] font-mono">BASS BOOST</button>
+                <button data-preset="rock" class="preset-btn hw-btn shrink-0 px-2 py-1 rounded text-[9px] font-mono">ROCK</button>
+                <button data-preset="pop" class="preset-btn hw-btn shrink-0 px-2 py-1 rounded text-[9px] font-mono">POP</button>
+                <button data-preset="jazz" class="preset-btn hw-btn shrink-0 px-2 py-1 rounded text-[9px] font-mono">JAZZ</button>
+                <button data-preset="vocal" class="preset-btn hw-btn shrink-0 px-2 py-1 rounded text-[9px] font-mono">VOCAL</button>
+            </div>
+
+            <!-- 10バンド縦スライダー -->
+            <div class="overflow-x-auto no-scrollbar pt-1">
+                <div id="eqBandsContainer" class="flex items-center justify-between min-w-[330px] px-0.5">
+                    <!-- JSで自動生成 -->
+                </div>
+            </div>
+        </section>
+
+    </div>
+
+    <!-- Bluetooth出力デバイス選択 / ガイド モーダル -->
+    <div id="outputModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="car-chassis w-full max-w-sm rounded-xl p-4 space-y-3 border border-slate-600">
+            <div class="flex items-center justify-between border-b border-slate-700 pb-2">
+                <h3 class="text-sm font-mono font-bold flex items-center gap-2" style="color: var(--vfd-primary);">
+                    <i class="fa-brands fa-bluetooth-b"></i>
+                    BLUETOOTH AUDIO OUTPUT
+                </h3>
+                <button id="closeModalBtn" class="hw-btn w-7 h-7 rounded flex items-center justify-center text-xs">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div id="modalContent" class="text-xs text-slate-300 space-y-2.5 leading-relaxed">
+                <!-- JSで動的生成 -->
+            </div>
+            <button id="modalOkBtn" class="hw-btn active w-full py-2 rounded text-xs font-mono">CLOSE</button>
+        </div>
+    </div>
+
+    <!-- フルスクリーン終了用フローティングボタン -->
+    <button id="fullscreenExitBtn" type="button" class="hw-btn items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-mono tracking-wider bg-black/70 border border-white/25 text-white backdrop-blur-sm">
+        <i class="fa-solid fa-xmark"></i>
+        <span>終了</span>
+    </button>
+
+    <audio id="audioElement" crossorigin="anonymous"></audio>
+
+    <script>
+        // ==========================================
+        // 90年代カーステ 定数・設定
+        // ==========================================
+        const EQ_FREQUENCIES = [31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+        const EQ_LABELS = ['31', '63', '125', '250', '500', '1K', '2K', '4K', '8K', '16K'];
+
+        const PRESETS = {
+            flat:   [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            car90s: [7, 5, 2, -2, -3, -2, 1, 4, 6, 7], // 王道ドンシャリ
+            bass:   [9, 7, 4, 1, 0, 0, 0, 0, 1, 1],
+            rock:   [5, 4, 1, -1, -2, 0, 2, 4, 5, 5],
+            pop:    [-1, 1, 3, 4, 2, 0, 1, 3, 2, 1],
+            jazz:   [3, 2, 0, 1, -1, -1, 0, 2, 3, 4],
+            vocal:  [-2, -2, -1, 2, 4, 5, 4, 2, 0, -1]
+        };
+
+        const THEMES = {
+            vfd: {
+                primary: '#00ff9d',
+                mid: '#ffb703',
+                peak: '#ff2a55',
+                glow: 'rgba(0, 255, 157, 0.55)',
+                dim: 'rgba(0, 255, 157, 0.14)',
+                isRainbow: false
+            },
+            blue: {
+                primary: '#38bdf8',
+                mid: '#a5f3fc',
+                peak: '#ffffff',
+                glow: 'rgba(56, 189, 248, 0.6)',
+                dim: 'rgba(56, 189, 248, 0.14)',
+                isRainbow: false
+            },
+            amber: {
+                primary: '#ff9e00',
+                mid: '#ff6d00',
+                peak: '#ff2a55',
+                glow: 'rgba(255, 158, 0, 0.6)',
+                dim: 'rgba(255, 158, 0, 0.14)',
+                isRainbow: false
+            },
+            rainbow: {
+                primary: '#22c55e',
+                mid: '#eab308',
+                peak: '#ef4444',
+                glow: 'rgba(34, 197, 94, 0.55)',
+                dim: 'rgba(34, 197, 94, 0.14)',
+                isRainbow: true
+            }
+        };
+
+        // ==========================================
+        // 状態管理
+        // ==========================================
+        let audioCtx = null;
+        let analyser = null;
+        let masterGain = null;
+        let loudnessLowFilter = null;
+        let loudnessHighFilter = null;
+        let eqFilters = [];
+        let mediaElementSource = null;
+        let micStream = null;
+        let micSource = null;
+        let synthInterval = null;
+
+        let activeSourceType = null;
+        let isEqEnabled = true;
+        let isLoudnessOn = false;
+        let visualMode = 'bars'; // 'bars' | 'mirror' | 'wave' | 'split'
+        let currentTheme = 'vfd';
+        let currentGains = [...PRESETS.flat];
+        let isMuted = false;
+        let lastVolume = 0.8;
+
+        // FFT解析パラメータ
+        let fftSize = 2048;
+        let bandCount = 24;
+        let inputGainMultiplier = 1.2;
+        let smoothing = 0.78;
+        let peakHoldValues = new Float32Array(64);
+        let peakHoldTimers = new Int16Array(64);
+        let smoothedBars = new Float32Array(64);
+
+        // DOM
+        const audioEl = document.getElementById('audioElement');
+        const canvas = document.getElementById('visualizerCanvas');
+        const ctx = canvas.getContext('2d');
+        const dropZone = document.getElementById('dropZone');
+        const eqBandsContainer = document.getElementById('eqBandsContainer');
+        const peakFreqDisplay = document.getElementById('peakFreqDisplay');
+        const sourceBadge = document.getElementById('sourceBadge');
+        const trackTitleEl = document.getElementById('trackTitle');
+        const fsTickerText1 = document.getElementById('fsTickerText1');
+        const fsTickerText2 = document.getElementById('fsTickerText2');
+        const timeDisplay = document.getElementById('timeDisplay');
+        const sampleRateDisplay = document.getElementById('sampleRateDisplay');
+        const playPauseBtn = document.getElementById('playPauseBtn');
+        const playPauseIcon = document.getElementById('playPauseIcon');
+        const seekBar = document.getElementById('seekBar');
+        const currentTimeEl = document.getElementById('currentTime');
+        const durationTimeEl = document.getElementById('durationTime');
+        const volumeSlider = document.getElementById('volumeSlider');
+        const volumeLabel = document.getElementById('volumeLabel');
+
+        // ==========================================
+        // トースト通知 & フルスクリーン曲タイトル同期
+        // ==========================================
+        function updateFullscreenTicker(text) {
+            if (fsTickerText1) fsTickerText1.textContent = text;
+            if (fsTickerText2) fsTickerText2.textContent = text;
+        }
+
+        let toastTimer = null;
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toastMessage').textContent = msg;
+            toast.classList.remove('hidden');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toast.classList.add('hidden'), 3000);
+        }
+
+        // ==========================================
+        // Web Audio API 初期化
+        // ==========================================
+        function initAudioContext() {
+            if (!audioCtx) {
+                const AC = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AC();
+                sampleRateDisplay.textContent = (audioCtx.sampleRate / 1000).toFixed(1) + 'kHz';
+
+                analyser = audioCtx.createAnalyser();
+                analyser.fftSize = fftSize;
+                analyser.smoothingTimeConstant = smoothing;
+                analyser.minDecibels = -85;
+                analyser.maxDecibels = -10;
+
+                masterGain = audioCtx.createGain();
+                masterGain.gain.value = parseFloat(volumeSlider.value);
+
+                // ラウドネス用シェルビングフィルタ
+                loudnessLowFilter = audioCtx.createBiquadFilter();
+                loudnessLowFilter.type = 'lowshelf';
+                loudnessLowFilter.frequency.value = 100;
+                loudnessLowFilter.gain.value = isLoudnessOn ? 6 : 0;
+
+                loudnessHighFilter = audioCtx.createBiquadFilter();
+                loudnessHighFilter.type = 'highshelf';
+                loudnessHighFilter.frequency.value = 10000;
+                loudnessHighFilter.gain.value = isLoudnessOn ? 4 : 0;
+
+                // 10バンドEQ
+                eqFilters = EQ_FREQUENCIES.map((freq, idx) => {
+                    const f = audioCtx.createBiquadFilter();
+                    if (idx === 0) f.type = 'lowshelf';
+                    else if (idx === EQ_FREQUENCIES.length - 1) f.type = 'highshelf';
+                    else {
+                        f.type = 'peaking';
+                        f.Q.value = 1.4;
+                    }
+                    f.frequency.value = freq;
+                    f.gain.value = isEqEnabled ? currentGains[idx] : 0;
+                    return f;
+                });
+
+                // 接続: EQ[0..9] -> LoudnessLow -> LoudnessHigh -> Analyser -> MasterGain -> Destination
+                for (let i = 0; i < eqFilters.length - 1; i++) {
+                    eqFilters[i].connect(eqFilters[i + 1]);
+                }
+                eqFilters[eqFilters.length - 1].connect(loudnessLowFilter);
+                loudnessLowFilter.connect(loudnessHighFilter);
+                loudnessHighFilter.connect(analyser);
+                analyser.connect(masterGain);
+                masterGain.connect(audioCtx.destination);
+            }
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        }
+
+        function stopAllSources() {
+            if (!audioEl.paused) audioEl.pause();
+            if (micStream) {
+                micStream.getTracks().forEach(t => t.stop());
+                micStream = null;
+            }
+            if (micSource) { micSource.disconnect(); micSource = null; }
+            if (synthInterval) { clearInterval(synthInterval); synthInterval = null; }
+
+            document.getElementById('micBtn').classList.remove('active');
+            document.getElementById('micLed').classList.remove('on');
+            document.getElementById('micLabel').textContent = 'MIC IN';
+
+            document.getElementById('synthBtn').classList.remove('active');
+            document.getElementById('synthLed').classList.remove('on');
+            document.getElementById('synthLabel').textContent = '90s BEAT';
+
+            playPauseIcon.className = 'fa-solid fa-play text-sm';
+            sourceBadge.textContent = 'STANDBY';
+            updateFullscreenTicker('NO DISC / READY - SELECT AUDIO SOURCE  ***  ');
+            activeSourceType = null;
+        }
+
+        // ==========================================
+        // 10バンドEQ UI構築
+        // ==========================================
+        function buildEqUI() {
+            eqBandsContainer.innerHTML = '';
+            EQ_LABELS.forEach((label, idx) => {
+                const col = document.createElement('div');
+                col.className = 'flex flex-col items-center gap-1 flex-1';
+
+                const valEl = document.createElement('span');
+                valEl.id = `eqVal-${idx}`;
+                valEl.className = 'text-[9px] font-mono text-slate-300 h-3';
+                valEl.textContent = '0';
+
+                const wrap = document.createElement('div');
+                wrap.className = 'eq-slider-wrapper';
+
+                const input = document.createElement('input');
+                input.type = 'range';
+                input.min = -12;
+                input.max = 12;
+                input.step = 0.5;
+                input.value = 0;
+                input.id = `eqSlider-${idx}`;
+                input.className = 'vertical-eq';
+                input.addEventListener('input', (e) => {
+                    const g = parseFloat(e.target.value);
+                    currentGains[idx] = g;
+                    valEl.textContent = g > 0 ? `+${g}` : `${g}`;
+                    if (eqFilters[idx] && isEqEnabled) {
+                        eqFilters[idx].gain.setTargetAtTime(g, audioCtx.currentTime, 0.02);
+                    }
+                    document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+                });
+
+                const freqEl = document.createElement('span');
+                freqEl.className = 'text-[9px] font-mono text-slate-400';
+                freqEl.textContent = label;
+
+                wrap.appendChild(input);
+                col.appendChild(valEl);
+                col.appendChild(wrap);
+                col.appendChild(freqEl);
+                eqBandsContainer.appendChild(col);
+            });
+        }
+
+        function applyPreset(name) {
+            const vals = PRESETS[name];
+            if (!vals) return;
+            vals.forEach((v, idx) => {
+                currentGains[idx] = v;
+                const s = document.getElementById(`eqSlider-${idx}`);
+                const l = document.getElementById(`eqVal-${idx}`);
+                if (s) s.value = v;
+                if (l) l.textContent = v > 0 ? `+${v}` : `${v}`;
+                if (eqFilters[idx] && isEqEnabled) {
+                    eqFilters[idx].gain.setTargetAtTime(v, audioCtx ? audioCtx.currentTime : 0, 0.02);
+                }
+            });
+            document.querySelectorAll('.preset-btn').forEach(b => {
+                b.classList.toggle('active', b.dataset.preset === name);
+            });
+        }
+
+        document.querySelectorAll('.preset-btn').forEach(b => {
+            b.addEventListener('click', () => applyPreset(b.dataset.preset));
+        });
+
+        document.getElementById('eqResetBtn').addEventListener('click', () => {
+            applyPreset('flat');
+            showToast('EQ: FLAT');
+        });
+
+        document.getElementById('eqBypassBtn').addEventListener('click', () => {
+            isEqEnabled = !isEqEnabled;
+            eqFilters.forEach((f, idx) => {
+                f.gain.setTargetAtTime(isEqEnabled ? currentGains[idx] : 0, audioCtx ? audioCtx.currentTime : 0, 0.02);
+            });
+            document.getElementById('eqBypassBtn').classList.toggle('active', isEqEnabled);
+            document.getElementById('eqLed').classList.toggle('on', isEqEnabled);
+            document.getElementById('eqBypassLabel').textContent = isEqEnabled ? 'EQ ON' : 'BYPASS';
+            document.getElementById('indEq').classList.toggle('active', isEqEnabled);
+            showToast(isEqEnabled ? 'EQ: ON' : 'EQ: BYPASS');
+        });
+
+        document.getElementById('loudnessBtn').addEventListener('click', () => {
+            isLoudnessOn = !isLoudnessOn;
+            if (loudnessLowFilter && loudnessHighFilter) {
+                loudnessLowFilter.gain.setTargetAtTime(isLoudnessOn ? 6 : 0, audioCtx.currentTime, 0.03);
+                loudnessHighFilter.gain.setTargetAtTime(isLoudnessOn ? 4 : 0, audioCtx.currentTime, 0.03);
+            }
+            document.getElementById('loudnessBtn').classList.toggle('active', isLoudnessOn);
+            document.getElementById('loudLed').classList.toggle('on', isLoudnessOn);
+            document.getElementById('indLoud').classList.toggle('active', isLoudnessOn);
+            showToast(isLoudnessOn ? 'LOUDNESS: ON' : 'LOUDNESS: OFF');
+        });
+
+        // ==========================================
+        // ソース入力（ファイル・マイク・90sビート）
+        // ==========================================
+        function loadAudioFile(file) {
+            if (!file) return;
+            stopAllSources();
+            initAudioContext();
+
+            audioEl.src = URL.createObjectURL(file);
+            const cleanTitle = file.name.replace(/\.[^/.]+$/, '').toUpperCase();
+            trackTitleEl.textContent = cleanTitle;
+            updateFullscreenTicker(`TRACK: ${cleanTitle}  ***  STEREO  ***  `);
+            if (!mediaElementSource) {
+                mediaElementSource = audioCtx.createMediaElementSource(audioEl);
+                mediaElementSource.connect(eqFilters[0]);
+            }
+            activeSourceType = 'file';
+            playPauseBtn.disabled = false;
+            seekBar.disabled = false;
+            sourceBadge.textContent = 'CD/FILE';
+            audioEl.play().then(() => {
+                playPauseIcon.className = 'fa-solid fa-pause text-sm';
+                showToast('PLAYING FILE');
+            }).catch(() => showToast('PRESS PLAY BUTTON'));
+        }
+
+        document.getElementById('audioFileInput').addEventListener('change', (e) => {
+            if (e.target.files[0]) loadAudioFile(e.target.files[0]);
+        });
+
+        ['dragenter', 'dragover'].forEach(evt => {
+            dropZone.addEventListener(evt, (e) => { e.preventDefault(); dropZone.classList.add('drag-active'); });
+        });
+        ['dragleave', 'drop'].forEach(evt => {
+            dropZone.addEventListener(evt, (e) => { e.preventDefault(); dropZone.classList.remove('drag-active'); });
+        });
+        dropZone.addEventListener('drop', (e) => {
+            const file = e.dataTransfer.files[0];
+            if (file && file.type.startsWith('audio/')) loadAudioFile(file);
+        });
+
+        // マイク入力
+        document.getElementById('micBtn').addEventListener('click', async () => {
+            if (activeSourceType === 'mic') {
+                stopAllSources();
+                trackTitleEl.textContent = 'MIC STOPPED';
+                updateFullscreenTicker('NO DISC / READY - SELECT AUDIO SOURCE  ***  ');
+                return;
+            }
+            stopAllSources();
+            initAudioContext();
+            try {
+                micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                micSource = audioCtx.createMediaStreamSource(micStream);
+                micSource.connect(eqFilters[0]);
+                activeSourceType = 'mic';
+                document.getElementById('micBtn').classList.add('active');
+                document.getElementById('micLed').classList.add('on');
+                document.getElementById('micLabel').textContent = 'STOP';
+                sourceBadge.textContent = 'MIC IN';
+                trackTitleEl.textContent = 'REALTIME FFT MIC ANALYZER';
+                updateFullscreenTicker('MIC INPUT - LIVE FFT ANALYZER  ***  STEREO  ***  ');
+                playPauseBtn.disabled = true;
+                seekBar.disabled = true;
+                showToast('MIC INPUT ACTIVE');
+            } catch (err) {
+                showToast('MIC ACCESS DENIED');
+            }
+        });
+
+        // 内蔵90年代ユーロビート/シンセウェーブ風テストループ (128 BPM)
+        document.getElementById('synthBtn').addEventListener('click', () => {
+            if (activeSourceType === 'synth') {
+                stopAllSources();
+                trackTitleEl.textContent = 'STOPPED';
+                updateFullscreenTicker('NO DISC / READY - SELECT AUDIO SOURCE  ***  ');
+                return;
+            }
+            stopAllSources();
+            initAudioContext();
+
+            activeSourceType = 'synth';
+            document.getElementById('synthBtn').classList.add('active');
+            document.getElementById('synthLed').classList.add('on');
+            document.getElementById('synthLabel').textContent = 'STOP';
+            sourceBadge.textContent = '90s BEAT';
+            trackTitleEl.textContent = '90s EUROBEAT / SYNTHWAVE LOOP (128 BPM)';
+            updateFullscreenTicker('90s EURO SYNTH BEAT - 128 BPM  ***  DEMO TRACK  ***  ');
+            playPauseBtn.disabled = true;
+            seekBar.disabled = true;
+
+            let step = 0;
+            const bassSeq = [55, 110, 55, 110, 65.41, 130.8, 73.42, 146.8];
+            const leadSeq = [440, 0, 523.25, 0, 659.25, 587.33, 523.25, 0, 440, 0, 392, 0, 329.63, 392, 440, 0];
+
+            const playStep = () => {
+                if (!audioCtx || activeSourceType !== 'synth') return;
+                const now = audioCtx.currentTime;
+
+                // パワフルな90sキック（4つ打ち）
+                if (step % 4 === 0) {
+                    const osc = audioCtx.createOscillator();
+                    const g = audioCtx.createGain();
+                    osc.frequency.setValueAtTime(160, now);
+                    osc.frequency.exponentialRampToValueAtTime(40, now + 0.12);
+                    g.gain.setValueAtTime(0.9, now);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+                    osc.connect(g);
+                    g.connect(eqFilters[0]);
+                    osc.start(now);
+                    osc.stop(now + 0.23);
+                }
+
+                // ハイハット（裏打ちノイズ）
+                if (step % 4 === 2) {
+                    const bufSize = audioCtx.sampleRate * 0.05;
+                    const buf = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
+                    const data = buf.getChannelData(0);
+                    for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+                    const noise = audioCtx.createBufferSource();
+                    noise.buffer = buf;
+                    const hp = audioCtx.createBiquadFilter();
+                    hp.type = 'highpass';
+                    hp.frequency.value = 7000;
+                    const g = audioCtx.createGain();
+                    g.gain.setValueAtTime(0.22, now);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+                    noise.connect(hp);
+                    hp.connect(g);
+                    g.connect(eqFilters[0]);
+                    noise.start(now);
+                }
+
+                // オクターブ・ユーロベース
+                const bassFreq = bassSeq[Math.floor(step / 2) % bassSeq.length];
+                const bOsc = audioCtx.createOscillator();
+                const bFilter = audioCtx.createBiquadFilter();
+                const bGain = audioCtx.createGain();
+                bOsc.type = 'sawtooth';
+                bOsc.frequency.setValueAtTime(bassFreq, now);
+                bFilter.type = 'lowpass';
+                bFilter.frequency.setValueAtTime(520, now);
+                bGain.gain.setValueAtTime(0.22, now);
+                bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+                bOsc.connect(bFilter);
+                bFilter.connect(bGain);
+                bGain.connect(eqFilters[0]);
+                bOsc.start(now);
+                bOsc.stop(now + 0.12);
+
+                // シンセリード
+                const lFreq = leadSeq[step % leadSeq.length];
+                if (lFreq > 0) {
+                    const lOsc = audioCtx.createOscillator();
+                    const lGain = audioCtx.createGain();
+                    lOsc.type = 'square';
+                    lOsc.frequency.setValueAtTime(lFreq, now);
+                    lGain.gain.setValueAtTime(0.08, now);
+                    lGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+                    lOsc.connect(lGain);
+                    lGain.connect(eqFilters[0]);
+                    lOsc.start(now);
+                    lOsc.stop(now + 0.15);
+                }
+
+                step++;
+            };
+
+            playStep();
+            synthInterval = setInterval(playStep, 117); // 128 BPM 16分音符
+            showToast('90s BEAT LOOP PLAYING');
+        });
+
+        // 再生/停止・シーク・音量
+        playPauseBtn.addEventListener('click', () => {
+            if (activeSourceType !== 'file') return;
+            initAudioContext();
+            if (audioEl.paused) {
+                audioEl.play();
+                playPauseIcon.className = 'fa-solid fa-pause text-sm';
+            } else {
+                audioEl.pause();
+                playPauseIcon.className = 'fa-solid fa-play text-sm';
+            }
+        });
+
+        audioEl.addEventListener('timeupdate', () => {
+            if (!isNaN(audioEl.duration)) {
+                seekBar.value = (audioEl.currentTime / audioEl.duration) * 100;
+                const t = formatTime(audioEl.currentTime);
+                currentTimeEl.textContent = t;
+                timeDisplay.textContent = t;
+                durationTimeEl.textContent = formatTime(audioEl.duration);
+            }
+        });
+
+        seekBar.addEventListener('input', () => {
+            if (!isNaN(audioEl.duration)) audioEl.currentTime = (seekBar.value / 100) * audioEl.duration;
+        });
+
+        volumeSlider.addEventListener('input', (e) => {
+            const v = parseFloat(e.target.value);
+            if (masterGain) masterGain.gain.setTargetAtTime(v, audioCtx.currentTime, 0.02);
+            volumeLabel.textContent = Math.round(v * 100);
+            isMuted = v === 0;
+        });
+
+        document.getElementById('muteBtn').addEventListener('click', () => {
+            if (isMuted) { volumeSlider.value = lastVolume || 0.8; isMuted = false; }
+            else { lastVolume = parseFloat(volumeSlider.value); volumeSlider.value = 0; isMuted = true; }
+            const v = parseFloat(volumeSlider.value);
+            if (masterGain) masterGain.gain.setTargetAtTime(v, audioCtx.currentTime, 0.02);
+            volumeLabel.textContent = Math.round(v * 100);
+        });
+
+        function formatTime(sec) {
+            const m = Math.floor(sec / 60);
+            const s = Math.floor(sec % 60);
+            return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        }
+
+        // ==========================================
+        // UI切替：モード / テーマ / FFTサイズ / バンド数 / 感度
+        // ==========================================
+        document.querySelectorAll('.mode-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                visualMode = btn.dataset.mode;
+                document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+            });
+        });
+
+        document.querySelectorAll('.theme-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                currentTheme = btn.dataset.theme;
+                const t = THEMES[currentTheme];
+                document.documentElement.style.setProperty('--vfd-primary', t.primary);
+                document.documentElement.style.setProperty('--vfd-mid', t.mid);
+                document.documentElement.style.setProperty('--vfd-peak', t.peak);
+                document.documentElement.style.setProperty('--vfd-glow', t.glow);
+                document.documentElement.style.setProperty('--vfd-dim', t.dim);
+                document.querySelectorAll('.theme-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+            });
+        });
+
+        document.querySelectorAll('.fft-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                fftSize = parseInt(btn.dataset.fft, 10);
+                if (analyser) analyser.fftSize = fftSize;
+                document.getElementById('indFft').textContent = `FFT ${fftSize}`;
+                document.querySelectorAll('.fft-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                showToast(`FFT SIZE: ${fftSize}`);
+            });
+        });
+
+        document.querySelectorAll('.band-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                bandCount = parseInt(btn.dataset.bands, 10);
+                peakHoldValues.fill(0);
+                smoothedBars.fill(0);
+                document.querySelectorAll('.band-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+            });
+        });
+
+        document.getElementById('gainSlider').addEventListener('input', (e) => {
+            inputGainMultiplier = parseFloat(e.target.value);
+            document.getElementById('gainVal').textContent = inputGainMultiplier.toFixed(1) + 'x';
+        });
+
+        document.getElementById('smoothSlider').addEventListener('input', (e) => {
+            smoothing = parseFloat(e.target.value);
+            if (analyser) analyser.smoothingTimeConstant = smoothing;
+            document.getElementById('smoothVal').textContent = smoothing.toFixed(2);
+        });
+
+        // ==========================================
+        // Bluetooth 出力デバイス選択モーダル
+        // ==========================================
+        const outputModal = document.getElementById('outputModal');
+        const modalContent = document.getElementById('modalContent');
+        document.getElementById('btOutputBtn').addEventListener('click', async () => {
+            outputModal.classList.remove('hidden');
+            const canSink = typeof audioEl.setSinkId === 'function' && navigator.mediaDevices && navigator.mediaDevices.enumerateDevices;
+            if (canSink) {
+                try {
+                    const devices = await navigator.mediaDevices.enumerateDevices();
+                    const outs = devices.filter(d => d.kind === 'audiooutput');
+                    if (outs.length > 0) {
+                        modalContent.innerHTML = `<p class="text-[11px] font-mono text-slate-400">SELECT OUTPUT DEVICE:</p>` +
+                            outs.map(d => `<button data-sink="${d.deviceId}" class="sink-opt hw-btn w-full text-left px-3 py-2 rounded text-xs font-mono truncate">${d.label || 'Audio Output'}</button>`).join('');
+                        document.querySelectorAll('.sink-opt').forEach(b => {
+                            b.addEventListener('click', async () => {
+                                try {
+                                    await audioEl.setSinkId(b.dataset.sink);
+                                    showToast('BT OUTPUT SWITCHED');
+                                    outputModal.classList.add('hidden');
+                                } catch { showToast('SWITCH FAILED'); }
+                            });
+                        });
+                        return;
+                    }
+                } catch {}
+            }
+            modalContent.innerHTML = `
+                <p>お使いのブラウザは直接のデバイス切替に非対応です。</p>
+                <p class="text-slate-400">スマートフォンのBluetooth設定画面からスピーカー・イヤホンとペアリングした状態で再生すると、EQ加工後の音声がそのままワイヤレス出力されます。</p>
+                <ul class="list-disc pl-4 space-y-1 text-slate-300">
+                    <li><strong>iPhone:</strong> 設定 ＞ Bluetooth ＞ 接続</li>
+                    <li><strong>Android:</strong> クイック設定 ＞ Bluetooth ＞ 接続</li>
+                </ul>
+            `;
+        });
+        [document.getElementById('closeModalBtn'), document.getElementById('modalOkBtn')].forEach(el => {
+            el.addEventListener('click', () => outputModal.classList.add('hidden'));
+        });
+
+        // ==========================================
+        // 本格FFT・VFDセグメント描画エンジン
+        // ==========================================
+        function resizeCanvas() {
+            const rect = canvas.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = rect.width * dpr;
+            canvas.height = rect.height * dpr;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+        window.addEventListener('resize', resizeCanvas);
+
+        // ==========================================
+        // フルスクリーン（スペアナのみ全画面）制御
+        // ==========================================
+        const fullscreenEnterBtn = document.getElementById('fullscreenEnterBtn');
+        const fullscreenExitBtn = document.getElementById('fullscreenExitBtn');
+        const canvasContainer = document.getElementById('canvasContainer');
+        let isSpectrumFullscreen = false;
+        let fsIdleTimer = null;
+
+        function wakeFullscreenControls() {
+            if (!isSpectrumFullscreen) return;
+            fullscreenExitBtn.classList.remove('fs-idle');
+            clearTimeout(fsIdleTimer);
+            fsIdleTimer = setTimeout(() => {
+                if (isSpectrumFullscreen) fullscreenExitBtn.classList.add('fs-idle');
+            }, 2500);
+        }
+
+        function setSpectrumFullscreen(enable) {
+            isSpectrumFullscreen = enable;
+            document.body.classList.toggle('is-fullscreen', enable);
+
+            if (enable) {
+                const el = document.documentElement;
+                const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+                if (req && !document.fullscreenElement && !document.webkitFullscreenElement) {
+                    try {
+                        const p = req.call(el);
+                        if (p && typeof p.catch === 'function') p.catch(() => {});
+                    } catch {}
+                }
+                wakeFullscreenControls();
+                showToast('FULLSCREEN ANALYZER');
+            } else {
+                clearTimeout(fsIdleTimer);
+                fullscreenExitBtn.classList.remove('fs-idle');
+                const exit = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+                if (exit && (document.fullscreenElement || document.webkitFullscreenElement)) {
+                    try {
+                        const p = exit.call(document);
+                        if (p && typeof p.catch === 'function') p.catch(() => {});
+                    } catch {}
+                }
+            }
+
+            // レイアウト確定後に高精細リサイズを実行
+            requestAnimationFrame(() => {
+                resizeCanvas();
+                setTimeout(resizeCanvas, 120);
+            });
+        }
+
+        fullscreenEnterBtn.addEventListener('click', () => setSpectrumFullscreen(true));
+        fullscreenExitBtn.addEventListener('click', () => setSpectrumFullscreen(false));
+
+        // キャンバスのダブルクリック / ダブルタップで全画面トグル
+        canvasContainer.addEventListener('dblclick', () => setSpectrumFullscreen(!isSpectrumFullscreen));
+        let lastCanvasTap = 0;
+        canvasContainer.addEventListener('touchend', () => {
+            const now = Date.now();
+            if (now - lastCanvasTap < 300) {
+                setSpectrumFullscreen(!isSpectrumFullscreen);
+            }
+            lastCanvasTap = now;
+        });
+
+        // Escapeキー & ネイティブfullscreenchangeイベント同期
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && isSpectrumFullscreen) setSpectrumFullscreen(false);
+        });
+        ['fullscreenchange', 'webkitfullscreenchange'].forEach(evt => {
+            document.addEventListener(evt, () => {
+                const nativeActive = !!(document.fullscreenElement || document.webkitFullscreenElement);
+                if (!nativeActive && isSpectrumFullscreen) {
+                    isSpectrumFullscreen = false;
+                    document.body.classList.remove('is-fullscreen');
+                    requestAnimationFrame(resizeCanvas);
+                }
+            });
+        });
+
+        // 操作時に「× 終了」ボタンを再表示
+        ['mousemove', 'touchstart', 'click'].forEach(evt => {
+            document.addEventListener(evt, wakeFullscreenControls, { passive: true });
+        });
+
+        // コンテナサイズ変化（回転・フルスクリーン）を確実に検知して再計算
+        if (typeof ResizeObserver !== 'undefined') {
+            new ResizeObserver(() => resizeCanvas()).observe(canvasContainer);
+        }
+
+        function getSegmentColor(ratio, theme) {
+            if (theme.isRainbow) {
+                if (ratio > 0.8) return '#ef4444';
+                if (ratio > 0.55) return '#f97316';
+                if (ratio > 0.3) return '#eab308';
+                return '#22c55e';
+            }
+            if (ratio > 0.82) return theme.peak;
+            if (ratio > 0.58) return theme.mid;
+            return theme.primary;
+        }
+
+        function drawFrame() {
+            requestAnimationFrame(drawFrame);
+
+            const rect = canvas.getBoundingClientRect();
+            const w = rect.width;
+            const h = rect.height;
+            const theme = THEMES[currentTheme];
+
+            const leftPad = 24;   // dB目盛り領域
+            const bottomPad = 16; // 周波数ラベル領域
+            const plotW = w - leftPad - 6;
+            const plotH = h - bottomPad - 8;
+
+            ctx.clearRect(0, 0, w, h);
+
+            // dB目盛りと水平グリッド
+            ctx.font = '9px "Share Tech Mono", monospace';
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+            const dbMarks = [
+                { label: '0', y: 6 },
+                { label: '-10', y: 6 + plotH * 0.33 },
+                { label: '-20', y: 6 + plotH * 0.66 },
+                { label: '-30', y: 6 + plotH }
+            ];
+            dbMarks.forEach(m => {
+                ctx.fillStyle = 'rgba(255,255,255,0.35)';
+                ctx.fillText(m.label, leftPad - 4, m.y);
+                ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(leftPad, m.y);
+                ctx.lineTo(w - 4, m.y);
+                ctx.stroke();
+            });
+
+            // 周波数メモリラベル (20Hz〜20kHz 対数配置)
+            const freqLabels = [63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'top';
+            const minLog = Math.log10(25);
+            const maxLog = Math.log10(20000);
+            freqLabels.forEach(f => {
+                const pos = (Math.log10(f) - minLog) / (maxLog - minLog);
+                const x = leftPad + pos * plotW;
+                ctx.fillStyle = 'rgba(255,255,255,0.45)';
+                ctx.fillText(f >= 1000 ? (f / 1000) + 'K' : f, x, h - 12);
+            });
+
+            if (!analyser) {
+                // 待機中デモグリッドライン
+                ctx.strokeStyle = theme.dim;
+                ctx.beginPath();
+                ctx.moveTo(leftPad, 6 + plotH / 2);
+                ctx.lineTo(w - 4, 6 + plotH / 2);
+                ctx.stroke();
+                return;
+            }
+
+            const nyquist = audioCtx.sampleRate / 2;
+            const binCount = analyser.frequencyBinCount;
+            const freqData = new Uint8Array(binCount);
+            analyser.getByteFrequencyData(freqData);
+
+            // 最大エネルギー周波数（ピーク周波数）を算出
+            let maxVal = 0;
+            let maxBin = 0;
+            for (let i = 1; i < binCount; i++) {
+                if (freqData[i] > maxVal) {
+                    maxVal = freqData[i];
+                    maxBin = i;
+                }
+            }
+            if (maxVal > 20) {
+                const pf = Math.round((maxBin * nyquist) / binCount);
+                peakFreqDisplay.textContent = pf >= 1000 ? (pf / 1000).toFixed(1) + 'kHz' : pf + 'Hz';
+            } else {
+                peakFreqDisplay.textContent = '-- Hz';
+            }
+
+            // 波形描画ヘルパー
+            const drawWaveform = (yTop, areaH) => {
+                const timeData = new Uint8Array(binCount);
+                analyser.getByteTimeDomainData(timeData);
+                ctx.save();
+                ctx.strokeStyle = theme.primary;
+                ctx.lineWidth = 2;
+                ctx.shadowColor = theme.glow;
+                ctx.shadowBlur = 8;
+                ctx.beginPath();
+                const step = plotW / Math.min(binCount, 512);
+                const stride = Math.max(1, Math.floor(binCount / 512));
+                let x = leftPad;
+                for (let i = 0; i < binCount; i += stride) {
+                    const v = (timeData[i] - 128) / 128.0;
+                    const y = yTop + areaH / 2 + v * (areaH * 0.48 * inputGainMultiplier);
+                    if (i === 0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                    x += step;
+                }
+                ctx.stroke();
+                ctx.restore();
+            };
+
+            // スペクトラム描画ヘルパー（フルスクリーン時は縦の分解能を通常の半分に設定）
+            const drawSpectrum = (yTop, areaH, isMirror) => {
+                const barGap = 2;
+                const barW = (plotW / bandCount) - barGap;
+                const baseSegH = 4;
+                const baseSegGap = 2;
+                const normalMaxSegs = Math.max(1, Math.floor(areaH / (baseSegH + baseSegGap)));
+                const maxSegs = isSpectrumFullscreen
+                    ? Math.max(4, Math.floor(normalMaxSegs / 2))
+                    : normalMaxSegs;
+                const segStep = areaH / maxSegs;
+                const segGap = isSpectrumFullscreen ? Math.max(2, segStep * 0.24) : baseSegGap;
+                const segH = Math.max(2, segStep - segGap);
+
+                for (let i = 0; i < bandCount; i++) {
+                    // 対数スケール周波数レンジ計算
+                    const fStart = 25 * Math.pow(20000 / 25, i / bandCount);
+                    const fEnd = 25 * Math.pow(20000 / 25, (i + 1) / bandCount);
+                    const bStart = Math.max(1, Math.floor((fStart / nyquist) * binCount));
+                    const bEnd = Math.min(binCount - 1, Math.max(bStart, Math.ceil((fEnd / nyquist) * binCount)));
+
+                    let sum = 0;
+                    let cnt = 0;
+                    for (let b = bStart; b <= bEnd; b++) {
+                        sum += freqData[b];
+                        cnt++;
+                    }
+                    const avg = cnt > 0 ? sum / cnt : 0;
+                    const norm = Math.min(1, (avg / 255) * inputGainMultiplier);
+
+                    // 滑らかな減衰
+                    if (norm > smoothedBars[i]) smoothedBars[i] = norm;
+                    else smoothedBars[i] = Math.max(0, smoothedBars[i] - 0.035);
+
+                    const val = smoothedBars[i];
+
+                    // ピークホールド更新（一瞬止まってから落ちる）
+                    if (val >= peakHoldValues[i]) {
+                        peakHoldValues[i] = val;
+                        peakHoldTimers[i] = 18;
+                    } else if (peakHoldTimers[i] > 0) {
+                        peakHoldTimers[i]--;
+                    } else {
+                        peakHoldValues[i] = Math.max(0, peakHoldValues[i] - 0.022);
+                    }
+
+                    const x = leftPad + i * (barW + barGap);
+
+                    if (!isMirror) {
+                        const activeSegs = Math.round(val * maxSegs);
+                        for (let s = 0; s < activeSegs; s++) {
+                            const ratio = s / Math.max(1, maxSegs - 1);
+                            const y = yTop + areaH - (s + 1) * segStep + segGap * 0.5;
+                            ctx.fillStyle = getSegmentColor(ratio, theme);
+                            ctx.fillRect(x, y, barW, segH);
+                        }
+                        // ピークホールドバー（現在のセグメント位置にスナップ）
+                        if (peakHoldValues[i] > 0.03) {
+                            const peakSeg = Math.min(maxSegs - 1, Math.max(0, Math.round(peakHoldValues[i] * maxSegs) - 1));
+                            const py = yTop + areaH - (peakSeg + 1) * segStep + segGap * 0.5;
+                            ctx.fillStyle = theme.peak;
+                            ctx.shadowColor = theme.peak;
+                            ctx.shadowBlur = 6;
+                            ctx.fillRect(x, Math.max(yTop, py), barW, Math.max(2.5, segH * 0.65));
+                            ctx.shadowBlur = 0;
+                        }
+                    } else {
+                        // 上下対称ミラー
+                        const halfH = areaH / 2;
+                        const cy = yTop + halfH;
+                        const normalHalfSegs = Math.max(1, Math.floor(halfH / (baseSegH + baseSegGap)));
+                        const halfSegs = isSpectrumFullscreen
+                            ? Math.max(4, Math.floor(normalHalfSegs / 2))
+                            : normalHalfSegs;
+                        const mStep = halfH / halfSegs;
+                        const mGap = isSpectrumFullscreen ? Math.max(2, mStep * 0.24) : baseSegGap;
+                        const mSegH = Math.max(2, mStep - mGap);
+                        const activeHalf = Math.round(val * halfSegs);
+                        for (let s = 0; s < activeHalf; s++) {
+                            const ratio = s / Math.max(1, halfSegs - 1);
+                            ctx.fillStyle = getSegmentColor(ratio, theme);
+                            ctx.fillRect(x, cy - (s + 1) * mStep + mGap * 0.5, barW, mSegH);
+                            ctx.fillRect(x, cy + s * mStep + mGap * 0.5, barW, mSegH);
+                        }
+                    }
+                }
+            };
+
+            if (visualMode === 'bars') {
+                drawSpectrum(6, plotH, false);
+            } else if (visualMode === 'mirror') {
+                drawSpectrum(6, plotH, true);
+            } else if (visualMode === 'wave') {
+                drawWaveform(6, plotH);
+            } else if (visualMode === 'split') {
+                drawSpectrum(6, plotH * 0.62, false);
+                drawWaveform(6 + plotH * 0.66, plotH * 0.34);
+            }
+        }
+
+        window.onload = () => {
+            buildEqUI();
+            resizeCanvas();
+            drawFrame();
+        };
+    </script>
+</body>
+</html>
